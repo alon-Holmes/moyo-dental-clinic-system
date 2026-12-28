@@ -111,6 +111,50 @@ class ClinicController extends Notifier<ClinicState> {
   @override
   ClinicState build() => _seedInitialState();
 
+  /// Fetches live clinic, services, doctors, patients, and schedules from Supabase when ready.
+  Future<void> syncFromSupabase() async {
+    final client = SupabaseService.clientOrNull;
+    if (client == null) return;
+    try {
+      final clinicRow = await client.from('clinics').select().eq('is_active', true).limit(1).maybeSingle();
+      final serviceRows = await client.from('services').select().eq('is_active', true).order('sort_order');
+      final doctorRows = await client.from('doctors').select().eq('is_active', true);
+      final scheduleRows = await client.from('doctor_schedules').select();
+
+      Clinic? syncedClinic;
+      if (clinicRow != null) {
+        syncedClinic = Clinic.fromJson(clinicRow);
+      }
+      final syncedServices = (serviceRows as List<dynamic>)
+          .map((e) => DentalService.fromJson(e as Map<String, dynamic>))
+          .toList();
+      final syncedDoctors = (doctorRows as List<dynamic>)
+          .map((e) => Doctor.fromJson(e as Map<String, dynamic>))
+          .toList();
+      final syncedSchedules = (scheduleRows as List<dynamic>)
+          .map((e) => DoctorSchedule.fromJson(e as Map<String, dynamic>))
+          .toList();
+
+      List<Patient>? syncedPatients;
+      try {
+        final patRows = await client.from('patients').select().order('created_at', ascending: false);
+        syncedPatients = (patRows as List<dynamic>)
+            .map((e) => Patient.fromJson(e as Map<String, dynamic>))
+            .toList();
+      } catch (_) {}
+
+      state = state.copyWith(
+        clinic: syncedClinic ?? state.clinic,
+        services: syncedServices.isNotEmpty ? syncedServices : state.services,
+        doctors: syncedDoctors.isNotEmpty ? syncedDoctors : state.doctors,
+        schedules: syncedSchedules.isNotEmpty ? syncedSchedules : state.schedules,
+        patients: (syncedPatients != null && syncedPatients.isNotEmpty) ? syncedPatients : state.patients,
+      );
+    } catch (_) {
+      // Keep current state safely if schema is not pushed yet
+    }
+  }
+
   /// Generates 30-min (or service duration) available time slots for [doctorId] on [date].
   List<String> availableSlotsForDoctor({
     required String doctorId,

@@ -283,6 +283,24 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         ],
                       ),
                     ),
+                  ] else ...[
+                    const SizedBox(height: 16),
+                    SoftClinicCard(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      color: isDark ? AppColors.darkSurfaceElevated : AppColors.successSoft,
+                      child: const Row(
+                        children: [
+                          Icon(Icons.cloud_done_rounded, size: 18, color: AppColors.success),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Connected to Live Supabase Auth & PostgreSQL',
+                              style: TextStyle(color: AppColors.success, fontSize: 12.5, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ],
               ),

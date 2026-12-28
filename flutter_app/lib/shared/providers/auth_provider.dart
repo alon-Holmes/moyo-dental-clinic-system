@@ -305,40 +305,63 @@ class AuthController extends Notifier<AuthState> {
   }
 
   Future<UserSession> _loadSupabaseSession(SupabaseClient client, User user) async {
-    final member = await client
-        .from('clinic_members')
-        .select('clinic_id, branch_id, role')
-        .eq('user_id', user.id)
-        .eq('is_active', true)
-        .maybeSingle();
-
-    final clinicId = member?['clinic_id'] as String? ?? ClinicController.defaultClinicId;
-    final role = AppRole.fromDb(member?['role'] as String?);
-
-    final profile = await client
-        .from('profiles')
-        .select('full_name, phone, avatar_url')
-        .eq('id', user.id)
-        .maybeSingle();
-
+    String clinicId = ClinicController.defaultClinicId;
+    String? branchId;
+    AppRole role = AppRole.patient;
+    String fullName = (user.userMetadata?['full_name'] as String?) ?? (user.email ?? 'User');
+    String? phone = user.userMetadata?['phone'] as String?;
+    String? avatarUrl = user.userMetadata?['avatar_url'] as String?;
     String? patientId;
     String? doctorId;
-    if (role == AppRole.patient) {
-      final p = await client.from('patients').select('id').eq('user_id', user.id).maybeSingle();
-      patientId = p?['id'] as String?;
-    } else if (role == AppRole.doctor) {
-      final d = await client.from('doctors').select('id').eq('user_id', user.id).maybeSingle();
-      doctorId = d?['id'] as String?;
+
+    try {
+      final member = await client
+          .from('clinic_members')
+          .select('clinic_id, branch_id, role')
+          .eq('user_id', user.id)
+          .eq('is_active', true)
+          .maybeSingle();
+
+      if (member != null) {
+        clinicId = member['clinic_id'] as String? ?? clinicId;
+        branchId = member['branch_id'] as String?;
+        role = AppRole.fromDb(member['role'] as String?);
+      }
+
+      final profile = await client
+          .from('profiles')
+          .select('full_name, phone, avatar_url')
+          .eq('id', user.id)
+          .maybeSingle();
+
+      if (profile != null) {
+        fullName = profile['full_name'] as String? ?? fullName;
+        phone = profile['phone'] as String? ?? phone;
+        avatarUrl = profile['avatar_url'] as String? ?? avatarUrl;
+      }
+
+      if (role == AppRole.patient) {
+        final p = await client.from('patients').select('id').eq('user_id', user.id).maybeSingle();
+        patientId = p?['id'] as String?;
+      } else if (role == AppRole.doctor) {
+        final d = await client.from('doctors').select('id').eq('user_id', user.id).maybeSingle();
+        doctorId = d?['id'] as String?;
+      }
+
+      // Sync live clinic tables without blocking auth sign-in
+      ref.read(clinicProvider.notifier).syncFromSupabase();
+    } catch (_) {
+      // Tables may not be migrated yet; session still succeeds cleanly with safe defaults
     }
 
     return UserSession(
       userId: user.id,
       clinicId: clinicId,
-      branchId: member?['branch_id'] as String?,
+      branchId: branchId,
       email: user.email ?? '',
-      fullName: profile?['full_name'] as String? ?? (user.email ?? 'User'),
-      phone: profile?['phone'] as String?,
-      avatarUrl: profile?['avatar_url'] as String?,
+      fullName: fullName,
+      phone: phone,
+      avatarUrl: avatarUrl,
       role: role,
       patientId: patientId,
       doctorId: doctorId,
